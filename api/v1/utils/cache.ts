@@ -1,28 +1,25 @@
 export interface CacheOptions {
   interval?: number;
+  maxEntries?: number;
 }
 
 export interface FetchOptions extends CacheOptions {
   key: string;
 }
 
-type CacheStore = {
-  [key: string]: CacheEntry;
-};
-
 interface CacheEntry {
   value?: any;
-  interval: number;
   nextUpdate: number;
-  update: () => any;
 }
 
 export default class Cache {
-  private store: CacheStore = {};
+  private store = new Map<string, CacheEntry>();
   private defaultInterval: number;
+  private maxEntries: number;
 
   constructor(options: CacheOptions = {}) {
     this.defaultInterval = options.interval || 30000;
+    this.maxEntries = options.maxEntries || 20000;
 
     this.fetch = this.fetch.bind(this);
   }
@@ -30,35 +27,23 @@ export default class Cache {
   async fetch(options: FetchOptions | string, update: () => any): Promise<any> {
     const now = Date.now();
     const key = typeof options === 'object' ? options.key : options;
-    let cacheEntry = this.store[key];
+    const interval = (typeof options === 'object' && options.interval) || this.defaultInterval;
+    const cacheEntry = this.store.get(key);
 
-    if (!cacheEntry) {
-      // merge options into default fetch options
-      cacheEntry = {
-        interval: this.defaultInterval,
-        nextUpdate: now,
-        update:
-          update ||
-          (() => {
-            return null;
-          }),
-      };
-      if (typeof options === 'object' && options.interval) {
-        cacheEntry.interval = options.interval;
-        cacheEntry.nextUpdate = now;
-      }
-      this.store[key] = cacheEntry;
-    }
-
-    if (now >= cacheEntry.nextUpdate) {
-      cacheEntry.value = await cacheEntry.update();
-      cacheEntry.nextUpdate = now + cacheEntry.interval;
-      this.store[key] = cacheEntry;
-      // console.log("Returning", cacheEntry.value)
-      return cacheEntry.value;
-    } else {
-      // console.log("Returning", cacheEntry.value)
+    if (cacheEntry && now < cacheEntry.nextUpdate) {
+      // Move it to the end, so the least recently used entries are dropped first
+      this.store.delete(key);
+      this.store.set(key, cacheEntry);
       return cacheEntry.value;
     }
+
+    // Use this call's update and don't keep it: it holds the request
+    const value = update ? await update() : null;
+    this.store.delete(key);
+    this.store.set(key, { value, nextUpdate: now + interval });
+    while (this.store.size > this.maxEntries) {
+      this.store.delete(this.store.keys().next().value as string);
+    }
+    return value;
   }
 }
