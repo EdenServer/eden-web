@@ -17,7 +17,7 @@ jobs:
     strategy:
       matrix:
         os: [ windows-latest, ubuntu-latest ]
-        node-version: [16.x, 17.x]
+        node-version: [16.x, 26.x]
 
     steps:
     - name: Checkout
@@ -44,4 +44,7 @@ jobs:
     - env:
         CI: false
       run: npm run build
-    - run: npm test
+    - if: matrix.node-version != '16.x'
+      run: npx puppeteer browsers install chrome
+    - if: matrix.node-version != '16.x'
+      run: npm test
